@@ -19,3 +19,14 @@ test('namespaced routes match only the exact backend model and switching clears 
   assert.deepEqual(groupAccounts(accounts, 'claude-opus-5-5').matching, []);
   assert.equal(groupAccounts(accounts, null).others.length, 4);
 });
+
+test('the agy Gemini route matches a quota-only Antigravity account with an empty model list', () => {
+  const account = { provider: 'agy-antigravity-quota', modelDiscovery: 'confirmed', models: [] };
+  const modelId = 'agy/gemini-4-hydrogen-high';
+  const other = { ...account, models: ['different/gemini-4-hydrogen-high'] };
+  const all = [...accounts, account, other];
+  assert.deepEqual(groupAccounts(all, modelId).matching, [account]);
+  assert.deepEqual(groupAccounts(all, 'different/gemini-4-hydrogen-high').matching, [other]);
+  assert.deepEqual(groupAccounts(all, 'gemini-4-hydrogen-high').matching, []);
+  assert.deepEqual(groupAccounts(all, 'agy/claude-model').matching, []);
+});
