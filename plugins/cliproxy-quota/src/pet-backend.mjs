@@ -1,5 +1,5 @@
 import readline from 'node:readline';
-import { activeModel, fetchModels, mergeModelAliases, syncModelReasoning, updateModel } from './models.mjs';
+import { activeModel, fetchModels, mergeModelAliases, syncModelMetadata, updateModel } from './models.mjs';
 import { queryQuota } from './quota.mjs';
 import { execute } from './server.mjs';
 import { groupAccounts } from './presentation.mjs';
@@ -29,10 +29,9 @@ async function dispatch(method, args = {}) {
     const remote = await fetchModels(undefined, undefined, { includeAliases: true });
     offeredModels = new Map(remote.models.map(row => [row.id, row]));
     const models = mergeModelAliases(remote.models);
-    const withReasoning = remote.models.filter(row => row.supported_reasoning_levels?.length).length;
-    const result = { ...remote, models, withReasoning, updatedReasoning: 0 };
-    if (args.syncReasoning === true && withReasoning) {
-      try { result.updatedReasoning = syncModelReasoning(remote.models).updatedReasoning; }
+    const result = { ...remote, models, updatedModels: 0 };
+    if (args.syncMetadata === true && remote.models.some(row => row.supported_reasoning_levels || row.input_modalities)) {
+      try { result.updatedModels = syncModelMetadata(remote.models).updatedModels; }
       catch (error) { result.syncError = error.message; }
     }
     return result;

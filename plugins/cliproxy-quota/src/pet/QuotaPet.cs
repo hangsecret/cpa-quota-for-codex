@@ -484,11 +484,11 @@ internal sealed class PetWindow : Window
         if (ModelDiscoveryChanged != null) ModelDiscoveryChanged();
         try
         {
-            var result = await backend.Call("fetch_models", new { syncReasoning = true });
+            var result = await backend.Call("fetch_models", new { syncMetadata = true });
             if (closing) return;
             modelDiscovery = result;
             modelDiscoveryError = null;
-            if (Convert.ToInt32(Data.Get(result, "updatedReasoning")) > 0) modelChangesPending = true;
+            if (Convert.ToInt32(Data.Get(result, "updatedModels")) > 0) modelChangesPending = true;
         }
         catch (Exception exception) { modelDiscoveryError = exception.Message; }
         finally
@@ -949,11 +949,10 @@ internal sealed class PetWindow : Window
                 else
                 {
                     string syncError = Data.Text(lastDiscovery, "syncError");
-                    int updated = Convert.ToInt32(Data.Get(lastDiscovery, "updatedReasoning"));
+                    int updated = Convert.ToInt32(Data.Get(lastDiscovery, "updatedModels"));
                     fetched.Text = summary;
-                    if (!String.IsNullOrEmpty(syncError)) fetched.Text += " · 推理档位同步失败：" + syncError;
-                    else if (updated > 0) fetched.Text += " · 已同步 " + updated + " 个模型的推理档位";
-                    else if (Convert.ToInt32(Data.Get(lastDiscovery, "withReasoning")) == 0) fetched.Text += " · 中转站未提供推理档位";
+                    if (!String.IsNullOrEmpty(syncError)) fetched.Text += " · 同步失败：" + syncError;
+                    else if (updated > 0) fetched.Text += " · 已同步 " + updated + " 个模型";
                 }
             };
             fetch.Click += async delegate { await PullModels(); };

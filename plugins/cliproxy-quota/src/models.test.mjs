@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import { listModels, updateModel, activeModel, publicModels, fetchModels, cacheModelCredentials, syncModelReasoning } from './models.mjs';
+import { listModels, updateModel, activeModel, publicModels, fetchModels, cacheModelCredentials, syncModelMetadata } from './models.mjs';
 
 test('public model list merges account aliases only when a usable shared ID exists', () => {
   const result = publicModels([
@@ -38,11 +38,11 @@ test('model fetching uses current provider API credentials and leaves the menu u
     assert.equal(options.headers.Authorization, 'Bearer test-model-key');
     assert.equal(options.redirect, 'error');
     return Response.json({ models: [
-      { slug: 'gpt', display_name: 'GPT', supported_reasoning_levels: [{ effort: 'low', description: 'Fast' }, 'high', 'bad-value', 'high'], default_reasoning_level: 'high', arbitrary: 'skip' },
+      { slug: 'gpt', display_name: 'GPT', supported_reasoning_levels: [{ effort: 'low', description: 'Fast' }, 'high', 'bad-value', 'high'], default_reasoning_level: 'high', input_modalities: ['image', 'text', 'image', 'audio'], arbitrary: 'skip' },
       { slug: 'account/gpt', supported_reasoning_levels: ['medium'], default_reasoning_level: 'medium' },
     ] });
   });
-  assert.deepEqual(result.models, [{ id: 'gpt', name: 'GPT', supported_reasoning_levels: [{ effort: 'low', description: 'Fast' }, { effort: 'high', description: '' }], default_reasoning_level: 'high' }]);
+  assert.deepEqual(result.models, [{ id: 'gpt', name: 'GPT', supported_reasoning_levels: [{ effort: 'low', description: 'Fast' }, { effort: 'high', description: '' }], default_reasoning_level: 'high', input_modalities: ['text', 'image'] }]);
   const urls = [];
   const fallback = await fetchModels(async url => {
     urls.push(url);
@@ -256,7 +256,7 @@ test('a provider refresh updates reasoning on exact existing routes and offers i
       { slug: 'devin/new', supported_reasoning_levels: ['medium', 'high', 'max'], default_reasoning_level: 'medium' },
     ];
     const offered = publicModels(rows, { origin: 'https://ai.hangsecret.cn', includeAliases: true });
-    assert.equal(syncModelReasoning(offered).updatedReasoning, 2);
+    assert.equal(syncModelMetadata(offered).updatedModels, 2);
     const changed = JSON.parse(fs.readFileSync(catalog, 'utf8'));
     assert.equal(changed.extra, 'keep');
     assert.equal(changed.models.length, 3);
@@ -267,7 +267,7 @@ test('a provider refresh updates reasoning on exact existing routes and offers i
     assert.equal(changed.models[1].default_reasoning_level, 'high');
     assert.deepEqual(changed.models[2], absent);
     assert.deepEqual(publicModels(rows).find(row => row.id === gpt.slug).supported_reasoning_levels.map(x => x.effort), ['low', 'high', 'ultra']);
-    assert.equal(syncModelReasoning(offered).updatedReasoning, 0);
+    assert.equal(syncModelMetadata(offered).updatedModels, 0);
     assert.equal(fs.readFileSync(catalog + '.cliproxy.bak', 'utf8'), original);
     updateModel({ action: 'add', id: 'devin/new' }, offered.find(row => row.id === 'devin/new'));
     const added = JSON.parse(fs.readFileSync(catalog, 'utf8')).models.at(-1);

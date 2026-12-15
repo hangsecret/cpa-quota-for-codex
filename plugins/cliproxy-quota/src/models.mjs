@@ -63,6 +63,12 @@ function reasoningSettings(row, excludeUltra = false) {
   };
 }
 
+function inputSettings(row) {
+  if (!Array.isArray(row?.input_modalities)) return {};
+  const modalities = ['text', 'image'].filter(value => row.input_modalities.includes(value));
+  return modalities.length ? { input_modalities: modalities } : {};
+}
+
 export function mergeModelAliases(models) {
   const ids = new Set(models.map(row => row.id));
   return models.filter(row => !row.id.includes('/') || !ids.has(row.id.slice(row.id.indexOf('/') + 1)));
@@ -77,7 +83,7 @@ export function publicModels(rows, { origin, includeAliases = false } = {}) {
     const name = typeof row?.display_name === 'string' ? row.display_name : id;
     // These shared routes advertise ultra, but their Responses endpoint rejects it.
     const excludeUltra = origin === 'https://ai.hangsecret.cn' && ['gpt-6.1-sol', 'gpt-6.2-sol'].includes(id);
-    if (!models.has(id)) models.set(id, { id, name: name.trim().slice(0, 100) || id, ...reasoningSettings(row, excludeUltra) });
+    if (!models.has(id)) models.set(id, { id, name: name.trim().slice(0, 100) || id, ...reasoningSettings(row, excludeUltra), ...inputSettings(row) });
   }
   const result = [...models.values()].sort((a, b) => a.id.localeCompare(b.id));
   return includeAliases ? result : mergeModelAliases(result);
@@ -231,24 +237,21 @@ function editCatalog(edit) {
   } finally { fs.closeSync(lock); fs.unlinkSync(lockPath); }
 }
 
-export function syncModelReasoning(models) {
-  const remote = new Map(models.filter(row => row.supported_reasoning_levels?.length).map(row => [row.id, row]));
-  if (!remote.size) return { ...listModels(), updatedReasoning: 0 };
+export function syncModelMetadata(models) {
+  const remote = new Map(models.map(row => [row.id, row]));
   const { state, changed } = editCatalog(state => {
     let changed = 0;
     for (const model of state.catalog.models) {
       const row = remote.get(model.slug);
       if (!row) continue;
-      const reasoning = reasoningSettings(row);
-      if (!reasoning.supported_reasoning_levels) continue;
-      if (model.default_reasoning_level === reasoning.default_reasoning_level &&
-          JSON.stringify(model.supported_reasoning_levels) === JSON.stringify(reasoning.supported_reasoning_levels)) continue;
-      Object.assign(model, reasoning);
+      const metadata = { ...reasoningSettings(row), ...inputSettings(row) };
+      if (!Object.entries(metadata).some(([key, value]) => JSON.stringify(model[key]) !== JSON.stringify(value))) continue;
+      Object.assign(model, metadata);
       changed++;
     }
     return changed;
   });
-  return { ...view(state), updatedReasoning: changed };
+  return { ...view(state), updatedModels: changed };
 }
 
 export function updateModel({ action, id, name }, offered) {
@@ -256,7 +259,7 @@ export function updateModel({ action, id, name }, offered) {
   if (!moving && !['add', 'enable', 'disable'].includes(action)) throw new Error('未知模型操作。');
   if (typeof id !== 'string' || !modelIdPattern.test(id)) throw new Error('模型 ID 格式无效。');
   if (reservedModel(id)) throw new Error('这是 Codex 内部模型。');
-  const reasoning = offered?.id === id ? reasoningSettings(offered) : {};
+  const metadata = offered?.id === id ? { ...reasoningSettings(offered), ...inputSettings(offered) } : {};
   const { state } = editCatalog(state => {
     if (moving) {
       const { enabled } = menuGroups(state.catalog);
@@ -280,7 +283,7 @@ export function updateModel({ action, id, name }, offered) {
       if (state.current === id) throw new Error('这是当前默认模型。请先在 Codex 中切换默认模型，再取消显示。');
       if (state.catalog.models.filter(m => m.visibility === 'list').length <= 1) throw new Error('至少保留一个可选模型。');
       model.visibility = 'hide';
-    } else if (model) Object.assign(model, { visibility: 'list' }, reasoning);
+    } else if (model) Object.assign(model, { visibility: 'list' }, metadata);
     else if (action === 'enable') throw new Error('模型不存在，请先添加。');
     else {
       const template = state.catalog.models.find(m => m.slug === 'gemini-3.8-flash-high') || state.catalog.models.find(m => m.visibility === 'list');
@@ -290,7 +293,7 @@ export function updateModel({ action, id, name }, offered) {
       if ('default_service_tier' in entry) entry.default_service_tier = null;
       if ('max_context_window' in entry) entry.max_context_window = 128000;
       for (const key of ['supports_search_tool', 'supports_image_detail_original', 'use_responses_lite', 'support_verbosity', 'supports_reasoning_effort_updates']) entry[key] = false;
-      Object.assign(entry, reasoning);
+      Object.assign(entry, metadata);
       state.catalog.models.push(entry);
     }
     return true;
