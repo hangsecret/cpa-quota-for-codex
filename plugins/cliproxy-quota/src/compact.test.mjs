@@ -3,14 +3,32 @@ import assert from 'node:assert/strict';
 import { compactWindows } from './compact.mjs';
 import { normalizeQuota } from './quota.mjs';
 
-test('compact cards show primary short and long limits with zero and unknown kept distinct', () => {
+test('Codex weekly-only primary window is one weekly row, independent of plan and code review', () => {
+  const windows = normalizeQuota({
+    rate_limit: { primary_window: { limit_window_seconds: 604800, used_percent: 7, reset_at: 1798128521 }, secondary_window: null },
+    code_review_rate_limit: { primary_window: { limit_window_seconds: 18000, used_percent: 2 } }
+  }, 'codex');
+  assert.deepEqual(compactWindows({ provider: 'codex', windows }), [
+    { label: '每周', remainingPercent: 93, resetAt: new Date(1798128521000).toISOString() }
+  ]);
+});
+test('Codex sorts actual periods and keeps zero and reset times with their windows', () => {
+  const windows = normalizeQuota({ rate_limit: {
+    primary_window: { limit_window_seconds: 604800, used_percent: 10, reset_at: 1800000000 },
+    secondary_window: { limit_window_seconds: 18000, used_percent: 100, reset_at: 1799900000 }
+  } }, 'codex');
+  assert.deepEqual(compactWindows({ provider: 'codex', windows }), [
+    { label: '5 小时', remainingPercent: 0, resetAt: new Date(1799900000000).toISOString() },
+    { label: '每周', remainingPercent: 90, resetAt: new Date(1800000000000).toISOString() }
+  ]);
+});
+test('older quota rows retain available labels without inventing a second window', () => {
   const rows = compactWindows({ windows: [
     { label: '代码审查 · 短周期', remainingPercent: 90 },
     { label: '主配额 · 短周期', remainingPercent: 0, resetAt: '2026-11-06T12:00:00Z' }
   ] });
   assert.deepEqual(rows, [
-    { label: '短周期', remainingPercent: 0, resetAt: '2026-11-06T12:00:00Z' },
-    { label: '长周期', remainingPercent: null, resetAt: null }
+    { label: '短周期', remainingPercent: 0, resetAt: '2026-11-06T12:00:00Z' }
   ]);
 });
 test('daily and weekly limits map to the two compact periods', () => {
@@ -23,7 +41,16 @@ test('model-specific quotas keep their real labels and select the current model'
 });
 test('unrelated model buckets and code-review quota cannot replace the requested main quota', () => {
   assert.deepEqual(compactWindows({ provider: 'antigravity', windows: [{ label: 'other-model', remainingPercent: 99 }] }, 'current-model'), []);
-  assert.deepEqual(compactWindows({ provider: 'codex', windows: [{ label: '代码审查 · 短周期', remainingPercent: 99 }] }).map(row => row.remainingPercent), [null, null]);
+  assert.deepEqual(compactWindows({ provider: 'codex', windows: [{ label: '代码审查 · 短周期', remainingPercent: 99 }] }), []);
+});
+test('Codex plugin buckets only show the matching main pool', () => {
+  const windows = normalizeQuota({ groups: [
+    { displayName: 'Code review', buckets: [{ window: 'Five Hour Limit Remaining', remainingFraction: 1 }] },
+    { displayName: 'Codex', buckets: [{ window: 'Weekly Limit Remaining', remainingFraction: 0.75 }] }
+  ] }, 'codex');
+  assert.deepEqual(compactWindows({ provider: 'codex', windows }), [
+    { label: '每周', remainingPercent: 75, resetAt: null }
+  ]);
 });
 
 test('the Gemini quota pool shows its actual weekly limit without borrowing Claude and GPT windows', () => {

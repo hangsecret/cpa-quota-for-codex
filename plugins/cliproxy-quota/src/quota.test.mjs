@@ -5,8 +5,19 @@ import { normalizeQuota, collectQuota, request, testManagementConnection } from 
 test('Codex zero usage, full usage, and unknown values', () => {
   const result = normalizeQuota({ rate_limit: { primary_window: { used_percent: 0, reset_at: 1800000000 }, secondary_window: { used_percent: 100 } } }, 'codex');
   assert.deepEqual(result.map(row => row.remainingPercent), [100, 0]);
+  assert.deepEqual(result.map(row => row.label), ['主配额 · 短周期', '主配额 · 长周期']);
   assert.equal(result[0].resetAt, new Date(1800000000000).toISOString());
   assert.deepEqual(normalizeQuota({ rate_limit: { primary_window: { used_percent: null } } }, 'codex'), []);
+});
+test('Codex labels other durations and skips missing usage without losing a valid secondary limit', () => {
+  const rows = normalizeQuota({
+    rate_limit: { primary_window: { used_percent: null }, secondary_window: { used_percent: 0, limit_window_seconds: 86400 } },
+    code_review_rate_limit: {
+      primary_window: { used_percent: 10, limit_window_seconds: 172800 },
+      secondary_window: { used_percent: 20, limit_window_seconds: 10800 }
+    }
+  }, 'codex');
+  assert.deepEqual(rows.map(row => row.label), ['主配额 · 每日', '代码审查 · 3 小时', '代码审查 · 2 天']);
 });
 test('Claude and plugin quotas preserve zero and fractional percentages', () => {
   assert.equal(normalizeQuota({ five_hour: { utilization: 24.5 } }, 'claude')[0].remainingPercent, 75.5);

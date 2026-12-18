@@ -137,6 +137,30 @@ function windowRow(label, used, reset) {
   return { label, remainingPercent: clamp(100 - used), resetAt: reset || null };
 }
 
+function periodLabel(seconds) {
+  if (seconds === 604800) return '每周';
+  if (seconds === 86400) return '每日';
+  if (seconds % 86400 === 0) return `${seconds / 86400} 天`;
+  if (seconds % 3600 === 0) return `${seconds / 3600} 小时`;
+  if (seconds % 60 === 0) return `${seconds / 60} 分钟`;
+  return `${seconds} 秒`;
+}
+
+function codexWindows(name, limit) {
+  const windows = [];
+  for (const [fallback, window] of [['短周期', limit?.primary_window], ['长周期', limit?.secondary_window]]) {
+    if (!number(window?.used_percent)) continue;
+    const seconds = Number(window.limit_window_seconds);
+    const duration = Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
+    const label = duration ? periodLabel(duration) : fallback;
+    const reset = window.reset_at ? new Date(window.reset_at * 1000).toISOString() : null;
+    windows.push({ duration, row: windowRow(`${name} · ${label}`, window.used_percent, reset) });
+  }
+  // Older responses omit durations. Preserve their slot order when we can't compare them.
+  if (windows.every(item => item.duration)) windows.sort((a, b) => a.duration - b.duration);
+  return windows.map(item => item.row);
+}
+
 export function normalizeQuota(payload, provider) {
   const rows = [];
   for (const group of payload.groups || []) {
@@ -146,11 +170,7 @@ export function normalizeQuota(payload, provider) {
     }
   }
   if (provider === 'codex') {
-    for (const [name, limit] of [['主配额', payload.rate_limit], ['代码审查', payload.code_review_rate_limit]]) {
-      for (const [label, window] of [['短周期', limit?.primary_window], ['长周期', limit?.secondary_window]]) {
-        if (number(window?.used_percent)) rows.push(windowRow(`${name} · ${label}`, window.used_percent, window.reset_at ? new Date(window.reset_at * 1000).toISOString() : null));
-      }
-    }
+    rows.push(...codexWindows('主配额', payload.rate_limit), ...codexWindows('代码审查', payload.code_review_rate_limit));
   }
   if (provider === 'claude') {
     for (const [key, value] of Object.entries(payload)) {

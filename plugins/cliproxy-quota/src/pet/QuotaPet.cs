@@ -606,18 +606,17 @@ internal sealed class PetWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             var row = windows[index];
             var column = new StackPanel { Margin = new Thickness(index == 0 ? 0 : 10, 0, 0, 0) };
-            column.Children.Add(Ui.Text(Data.Text(row, "label"), 10, Ui.Muted));
+            var label = Ui.Text(Data.Text(row, "label"), 10, Ui.Muted);
+            label.ToolTip = label.Text;
             object value = Data.Get(row, "remainingPercent");
             double percent = value == null ? 0 : Convert.ToDouble(value);
             var brush = value != null && percent < 20 ? Ui.Warning : Ui.Accent;
             var number = Ui.Text(value == null ? "—" : percent.ToString("0") + "%", 21, brush);
             number.FontWeight = FontWeights.SemiBold;
-            column.Children.Add(number);
             var track = new Grid { Height = 2, Background = Ui.Track, Margin = new Thickness(0, 2, 0, 5) };
             var fill = new Border { Background = brush, HorizontalAlignment = HorizontalAlignment.Left };
             track.SizeChanged += delegate { fill.Width = track.ActualWidth * Math.Max(0, Math.Min(100, percent)) / 100; };
             track.Children.Add(fill);
-            column.Children.Add(track);
             DateTimeOffset reset;
             bool hasReset = DateTimeOffset.TryParse(Data.Text(row, "resetAt"), out reset);
             string resetText = "重置时间未知";
@@ -631,7 +630,27 @@ internal sealed class PetWindow : Window
             }
             var resetLine = Ui.Text(resetText, 9, Ui.Muted);
             resetLine.ToolTip = hasReset ? reset.ToString("yyyy-MM-dd HH:mm:ss zzz") + "\n" + relative : resetText;
-            column.Children.Add(resetLine);
+            if (windows.Length == 1)
+            {
+                var line = new DockPanel();
+                DockPanel.SetDock(resetLine, Dock.Right);
+                line.Children.Add(resetLine);
+                number.FontSize = 17;
+                number.Margin = new Thickness(6, 0, 6, 0);
+                DockPanel.SetDock(number, Dock.Right);
+                line.Children.Add(number);
+                line.Children.Add(label);
+                column.Children.Add(line);
+                track.Margin = new Thickness(0, 4, 0, 0);
+                column.Children.Add(track);
+            }
+            else
+            {
+                column.Children.Add(label);
+                column.Children.Add(number);
+                column.Children.Add(track);
+                column.Children.Add(resetLine);
+            }
             Grid.SetColumn(column, index);
             grid.Children.Add(column);
         }
